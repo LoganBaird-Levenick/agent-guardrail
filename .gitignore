@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.superpowers/
+dist/
+build/
+*.egg-info/
+outputs/
+*.onnx
+.DS_Store
