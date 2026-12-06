@@ -57,3 +57,29 @@ def test_train_model_cpu_smoke_test(tmp_path: Path):
     )
     assert (out / "config.json").exists()
     assert (out / "tokenizer.json").exists()
+
+
+def test_weighted_trainer_disables_loss_kwargs_for_modernbert_grad_accum(tmp_path: Path):
+    from transformers import ModernBertConfig, ModernBertForSequenceClassification, TrainingArguments
+    from agent_guardrail.train import WeightedTrainer
+
+    model = ModernBertForSequenceClassification(
+        ModernBertConfig(
+            vocab_size=32,
+            pad_token_id=1,
+            hidden_size=32,
+            num_hidden_layers=1,
+            num_attention_heads=2,
+            intermediate_size=64,
+            num_labels=3,
+        )
+    )
+    args = TrainingArguments(
+        output_dir=str(tmp_path / "runs"),
+        gradient_accumulation_steps=4,
+        report_to="none",
+        use_cpu=True,
+    )
+    trainer = WeightedTrainer(class_weights=[1.0, 1.0, 1.0], model=model, args=args)
+    assert trainer.model_accepts_loss_kwargs is False
+

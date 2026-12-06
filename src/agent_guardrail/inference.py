@@ -43,6 +43,7 @@ class Guardrail:
         backend: str = "onnx",
         max_length: int | None = None,
         chunk_overlap: int | None = None,
+        chunk_batch_size: int = 4,
     ) -> None:
         self.model_dir = Path(model_dir)
         self.config = config
@@ -51,6 +52,7 @@ class Guardrail:
         self.chunk_overlap = int(
             chunk_overlap if chunk_overlap is not None else config.chunk_overlap
         )
+        self.chunk_batch_size = max(1, int(chunk_batch_size))
 
         self._pad_id = 0
         self._cls_id: int | None = None
@@ -142,6 +144,7 @@ class Guardrail:
         backend: str = "onnx",
         max_length: int | None = None,
         chunk_overlap: int | None = None,
+        chunk_batch_size: int = 4,
     ) -> Guardrail:
         """Load a Guardrail from a local directory or Hugging Face Hub repository ID."""
         candidate = Path(path_or_repo)
@@ -160,6 +163,7 @@ class Guardrail:
             backend=backend,
             max_length=max_length,
             chunk_overlap=chunk_overlap,
+            chunk_batch_size=chunk_batch_size,
         )
 
     def _chunk_token_ids(self, text: str) -> list[list[int]]:
@@ -189,28 +193,32 @@ class Guardrail:
         return slices
 
     def _score_chunks(self, chunks: list[list[int]]) -> np.ndarray:
-        max_len = max(len(c) for c in chunks)
-        batch = len(chunks)
-        input_ids = np.full((batch, max_len), self._pad_id, dtype=np.int64)
-        attention_mask = np.zeros((batch, max_len), dtype=np.int64)
-        for i, chunk in enumerate(chunks):
-            input_ids[i, : len(chunk)] = chunk
-            attention_mask[i, : len(chunk)] = 1
+        all_probs: list[np.ndarray] = []
+        for start in range(0, len(chunks), self.chunk_batch_size):
+            batch_chunks = chunks[start : start + self.chunk_batch_size]
+            max_len = max(len(c) for c in batch_chunks)
+            batch = len(batch_chunks)
+            input_ids = np.full((batch, max_len), self._pad_id, dtype=np.int64)
+            attention_mask = np.zeros((batch, max_len), dtype=np.int64)
+            for i, chunk in enumerate(batch_chunks):
+                input_ids[i, : len(chunk)] = chunk
+                attention_mask[i, : len(chunk)] = 1
 
-        if self.backend == "onnx":
-            logits = self._session.run(
-                ["logits"],
-                {"input_ids": input_ids, "attention_mask": attention_mask},
-            )[0]
-            return _softmax(np.asarray(logits, dtype=np.float64))
+            if self.backend == "onnx":
+                logits = self._session.run(
+                    ["logits"],
+                    {"input_ids": input_ids, "attention_mask": attention_mask},
+                )[0]
+                all_probs.append(_softmax(np.asarray(logits, dtype=np.float64)))
+            else:
+                import torch
 
-        import torch
-
-        with torch.no_grad():
-            t_ids = torch.from_numpy(input_ids).to(self._torch_device)
-            t_mask = torch.from_numpy(attention_mask).to(self._torch_device)
-            logits = self._torch_model(input_ids=t_ids, attention_mask=t_mask).logits
-            return torch.softmax(logits, dim=-1).cpu().numpy()
+                with torch.no_grad():
+                    t_ids = torch.from_numpy(input_ids).to(self._torch_device)
+                    t_mask = torch.from_numpy(attention_mask).to(self._torch_device)
+                    logits = self._torch_model(input_ids=t_ids, attention_mask=t_mask).logits
+                    all_probs.append(torch.softmax(logits, dim=-1).cpu().numpy())
+        return np.vstack(all_probs)
 
     def predict(self, text: str) -> GuardrailResult:
         """Classify a single input string, using sliding-window max-risk aggregation if needed."""

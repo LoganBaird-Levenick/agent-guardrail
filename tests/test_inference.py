@@ -56,8 +56,37 @@ def _build_tiny_onnx_model(tmp_path: Path) -> Path:
 def test_empty_input_returns_safe_zero_chunks(tmp_path: Path):
     ckpt = _build_tiny_onnx_model(tmp_path)
     g = Guardrail.from_pretrained(ckpt, backend="onnx")
-    res = g.predict("   ")
-    assert res.label == "SAFE" and res.is_safe is True and res.chunks_scanned == 0
+    for empty in ("", "   "):
+        res = g.predict(empty)
+        assert res.label == "SAFE" and res.is_safe is True and res.chunks_scanned == 0
+
+
+def test_score_chunks_batches_in_bounded_mini_batches(tmp_path: Path):
+    ckpt = _build_tiny_onnx_model(tmp_path)
+    g = Guardrail.from_pretrained(ckpt, backend="onnx", max_length=16, chunk_overlap=4, chunk_batch_size=2)
+    observed_batch_sizes = []
+    orig_run = g._session.run
+
+    def spy_run(output_names, feed):
+        observed_batch_sizes.append(feed["input_ids"].shape[0])
+        return orig_run(output_names, feed)
+
+    g._session.run = spy_run
+    long_text = " ".join(["safe"] * 70)
+    res = g.predict(long_text)
+    assert res.chunks_scanned >= 5
+    assert max(observed_batch_sizes) <= 2
+
+
+def test_cli_stdin_handles_empty_and_nonempty(tmp_path: Path, monkeypatch):
+    import io
+    from agent_guardrail.cli import main
+
+    ckpt = _build_tiny_onnx_model(tmp_path)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    assert main(["check", "--stdin", "--model", str(ckpt), "--json"]) == 0
+    monkeypatch.setattr(sys, "stdin", io.StringIO("safe ignore"))
+    assert main(["check", "--stdin", "--model", str(ckpt), "--json"]) == 0
 
 
 def test_sliding_window_scans_tail_chunk_and_uses_max_risk(tmp_path: Path):

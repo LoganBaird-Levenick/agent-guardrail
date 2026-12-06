@@ -122,9 +122,21 @@ def render_model_card(
     template_path: Path | None = None,
 ) -> str:
     """Populate MODEL_CARD_TEMPLATE.md with benchmark metrics and latency results."""
-    if template_path is None:
-        template_path = Path(__file__).resolve().parents[2] / "MODEL_CARD_TEMPLATE.md"
-    template = Path(template_path).read_text(encoding="utf-8")
+    if template_path is not None:
+        template = Path(template_path).read_text(encoding="utf-8")
+    else:
+        from importlib import resources
+
+        pkg_template = (
+            resources.files("agent_guardrail")
+            .joinpath("templates")
+            .joinpath("MODEL_CARD_TEMPLATE.md")
+        )
+        if pkg_template.is_file():
+            template = pkg_template.read_text(encoding="utf-8")
+        else:
+            fallback = Path(__file__).resolve().parents[2] / "MODEL_CARD_TEMPLATE.md"
+            template = fallback.read_text(encoding="utf-8")
     values = {
         "repo_id": repo_id,
         "macro_f1": float(eval_report.get("macro_f1", 0.0)),

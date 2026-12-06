@@ -66,6 +66,8 @@ class WeightedTrainer(Trainer):
     def __init__(self, class_weights: list[float], *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._class_weights = torch.tensor(class_weights, dtype=torch.float32)
+        # Ensure Trainer divides loss by gradient_accumulation_steps for ModernBERT
+        self.model_accepts_loss_kwargs = False
 
     def compute_loss(
         self,

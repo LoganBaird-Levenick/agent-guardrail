@@ -11,8 +11,9 @@ def test_colab_zip_contains_package_and_pyproject(tmp_path: Path):
     with zipfile.ZipFile(out) as zf:
         names = set(zf.namelist())
     assert "pyproject.toml" in names
+    assert "README.md" in names
     assert "src/agent_guardrail/train.py" in names
-    assert "MODEL_CARD_TEMPLATE.md" in names
+    assert "src/agent_guardrail/templates/MODEL_CARD_TEMPLATE.md" in names
 
 
 def test_colab_notebook_is_valid_nbformat_and_covers_pipeline():
@@ -30,3 +31,6 @@ def test_colab_notebook_is_valid_nbformat_and_covers_pipeline():
         "render_model_card",
     ):
         assert expected in full_source
+    # Non-editable install works in live Colab kernel without restart
+    assert '!pip install -q "/content/agent_guardrail_src[train]"' in full_source
+

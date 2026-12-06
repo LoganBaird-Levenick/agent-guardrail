@@ -14,10 +14,12 @@ def build_colab_zip(repo_root: Path, output_zip: Path) -> Path:
 
     include_files = [
         repo_root / "pyproject.toml",
+        repo_root / "README.md",
         repo_root / "MODEL_CARD_TEMPLATE.md",
     ]
     src_dir = repo_root / "src" / "agent_guardrail"
     include_files.extend(sorted(src_dir.rglob("*.py")))
+    include_files.extend(sorted(src_dir.rglob("*.md")))
 
     with zipfile.ZipFile(output_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for file_path in include_files:
